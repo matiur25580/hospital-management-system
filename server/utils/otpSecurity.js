@@ -24,7 +24,7 @@ function hashesMatch(expected, actual) {
 // Each verification attempt is incremented atomically before checking the candidate.
 // A successful candidate must then atomically acquire the one-time claim.
 async function claimOtp(email, purpose, candidate) {
-  const record = await Otp.findOne({ email, purpose }).sort({ createdAt: -1 });
+  const record = await Otp.findOne({ email, purpose }).select('+otpHash').sort({ createdAt: -1 });
   if (!record) return null;
   if (!record.createdAt || Date.now() - new Date(record.createdAt).getTime() > OTP_TTL_MS) {
     await Otp.deleteMany({ _id: record._id });
@@ -35,7 +35,7 @@ async function claimOtp(email, purpose, candidate) {
     { _id: record._id, attempts: { $lt: MAX_OTP_ATTEMPTS }, claimToken: { $exists: false } },
     { $inc: { attempts: 1 } },
     { new: true }
-  );
+  ).select('+otpHash');
   if (!attempted || !hashesMatch(attempted.otpHash, otpHash(email, purpose, candidate))) return null;
 
   const token = crypto.randomUUID();
