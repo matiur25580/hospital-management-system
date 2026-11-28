@@ -15,7 +15,7 @@ r.post('/users', protect, authorize('Admin'), async (req, res) => {
     const { name, email, password, role } = req.body || {};
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 120
-      || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)
+      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
       || !STAFF_ROLES.includes(role)
       || typeof password !== 'string'
       || Buffer.byteLength(password, 'utf8') < 16
