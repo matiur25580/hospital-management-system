@@ -83,6 +83,7 @@ describe('Enterprise API checks', () => {
     }
   });
 
+
   test('public registration cannot assign staff or administrator roles', async () => {
     const payload = {
       name: 'Demo Patient',
