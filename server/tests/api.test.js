@@ -1,6 +1,8 @@
 const { spawn } = require('child_process');
 const request = require('supertest');
 const path = require('path');
+const mongoose = require('mongoose');
+const User = require('../models/User');
 const PORT = 5000;
 const base = `http://127.0.0.1:${PORT}`;
 let proc;
@@ -80,6 +82,53 @@ describe('Enterprise API checks', () => {
         .set('Authorization', 'Bearer ' + token)
         .send({});
       expect(response.status).toBe(401);
+    }
+  });
+
+
+  test('Patient accounts cannot create staff, trigger staff provisioning, or read admin data', async () => {
+    const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/hospital';
+    await mongoose.connect(mongoUri);
+    const suffix = require('crypto').randomUUID().replace(/-/g, '');
+    const patient = await User.create({
+      name: 'Security Test Patient',
+      email: `patient-${suffix}@example.invalid`,
+      password: 'PatientTestPassword123!',
+      uniqueId: `PT${suffix.slice(0, 12)}`,
+    });
+
+    try {
+      expect(patient.role).toBe('Patient');
+      // Even a forged Admin role claim is ignored; middleware reloads the persisted role.
+      const token = require('jsonwebtoken').sign(
+        { id: patient._id, role: 'Admin' },
+        process.env.JWT_SECRET || 'ci-test-jwt-secret-with-sufficient-entropy',
+        { expiresIn: '5m' }
+      );
+
+      for (const [method, endpoint] of [
+        ['get', '/api/admin/stats'],
+        ['get', '/api/admin/users'],
+        ['post', '/api/staff/seed-management'],
+        ['post', '/api/staff/sync-users'],
+      ]) {
+        const response = await request(base)[method](endpoint)
+          .set('Authorization', 'Bearer ' + token)
+          .send({});
+        expect(response.status).toBe(403);
+      }
+
+      const publicAdminRegistration = await request(base).post('/api/auth/register').send({
+        name: 'Attacker',
+        email: `attacker-${suffix}@example.invalid`,
+        password: 'AttackerPassword123!',
+        otp: '123456',
+        role: 'Admin',
+      });
+      expect(publicAdminRegistration.status).toBe(400);
+    } finally {
+      await User.deleteOne({ _id: patient._id });
+      await mongoose.disconnect();
     }
   });
 
