@@ -102,8 +102,10 @@ r.post('/verify-register', async (req, res, next) => {
       throw profileError;
     }
 
-    await consumeOtpClaim(otpClaim);
+    const completedClaim = otpClaim;
     otpClaim = undefined;
+    try { await consumeOtpClaim(completedClaim); }
+    catch (cleanupError) { console.error('Registration OTP cleanup failed:', cleanupError.message); }
     return res.status(201).json({
       message: 'Registration successful',
       uniqueId,
@@ -140,8 +142,10 @@ r.post('/reset-password', async (req, res, next) => {
 
     user.password = newPassword;
     await user.save();
-    await consumeOtpClaim(otpClaim);
+    const completedClaim = otpClaim;
     otpClaim = undefined;
+    try { await consumeOtpClaim(completedClaim); }
+    catch (cleanupError) { console.error('Password reset OTP cleanup failed:', cleanupError.message); }
     return res.json({ message: 'Password changed successfully' });
   } catch (e) {
     if (otpClaim) {
