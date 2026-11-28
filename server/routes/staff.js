@@ -51,7 +51,7 @@ const ROLE_DEFAULTS = {
     functions: ['Front desk & registration', 'Appointment scheduling', 'Billing assistance', 'Patient guidance'] }
 };
 
-// POST /api/staff/seed-management - create 12 management logins + profiles
+// POST /api/staff/seed-management - create management directory profiles only; never creates logins or shared passwords
 r.post('/seed-management', protect, authorize('Admin'), async (req, res) => {
   try {
     let created = 0;
