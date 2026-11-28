@@ -40,8 +40,10 @@ r.post('/register',
         throw profileError;
       }
 
-      await consumeOtpClaim(otpClaim);
+      const completedClaim = otpClaim;
       otpClaim = undefined;
+      try { await consumeOtpClaim(completedClaim); }
+      catch (cleanupError) { console.error('Legacy registration OTP cleanup failed:', cleanupError.message); }
       return res.status(201).json({
         token: signToken(user),
         user: { id: user._id, name: user.name || user.fullName, email: user.email, role: user.role },
