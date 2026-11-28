@@ -9,12 +9,19 @@ jest.mock('express', () => ({
 jest.mock('../models/User', () => ({ findOne: jest.fn(), create: jest.fn(), deleteOne: jest.fn() }));
 jest.mock('../models/Otp', () => ({ findOne: jest.fn(), findOneAndUpdate: jest.fn(), updateOne: jest.fn(), deleteOne: jest.fn(), deleteMany: jest.fn(), create: jest.fn() }));
 jest.mock('../utils/mailer', () => ({ sendOtpEmail: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../utils/otpSecurity', () => ({
+  otpHash: jest.fn(() => 'opaque-hmac-value'),
+  claimOtp: jest.fn(),
+  consumeOtpClaim: jest.fn().mockResolvedValue(undefined),
+  releaseOtpClaim: jest.fn().mockResolvedValue(undefined)
+}));
 jest.mock('../utils/patientProfile', () => ({ ensurePatientProfile: jest.fn() }));
 const { ensurePatientProfile } = require('../utils/patientProfile');
 
 const User = require('../models/User');
 const Otp = require('../models/Otp');
 const { sendOtpEmail } = require('../utils/mailer');
+const { claimOtp, consumeOtpClaim, releaseOtpClaim } = require('../utils/otpSecurity');
 require('../routes/otpAuth');
 
 function response() {
@@ -34,6 +41,9 @@ describe('OTP request account enumeration protection', () => {
     Otp.findOne.mockReset();
     Otp.findOneAndUpdate.mockReset();
     Otp.updateOne.mockReset();
+    claimOtp.mockReset();
+    consumeOtpClaim.mockReset().mockResolvedValue(undefined);
+    releaseOtpClaim.mockReset().mockResolvedValue(undefined);
     Otp.deleteOne.mockReset();
     ensurePatientProfile.mockReset();
     Otp.deleteMany.mockReset().mockResolvedValue({});
@@ -57,7 +67,8 @@ describe('OTP request account enumeration protection', () => {
     await global.otpHandlers['/send-otp']({ body: { email: 'user@example.com', purpose: 'reset' } }, res);
     expect(res.statusCode).toBe(200);
     expect(res.body.message).toBe('If this email is eligible, an OTP will be sent.');
-    expect(Otp.create).toHaveBeenCalledWith(expect.objectContaining({ email: 'user@example.com', purpose: 'reset' }));
+    expect(Otp.create).toHaveBeenCalledWith(expect.objectContaining({ email: 'user@example.com', purpose: 'reset', otpHash: 'opaque-hmac-value', attempts: 0 }));
+    expect(Otp.create.mock.calls[0][0]).not.toHaveProperty('otp');
     expect(sendOtpEmail).toHaveBeenCalledTimes(1);
   });
   test('OTP login returns the same generic failure for unknown accounts, wrong passwords and role mismatch', async () => {
@@ -98,10 +109,7 @@ describe('OTP claim recovery during account writes', () => {
   };
 
   beforeEach(() => {
-    const record = { _id: 'otp-1', otp: '123456', createdAt: new Date() };
-    Otp.findOne.mockReturnValue({ sort: jest.fn().mockResolvedValue(record) });
-    Otp.findOneAndUpdate.mockResolvedValue({ _id: 'otp-1' });
-    Otp.updateOne.mockResolvedValue({});
+    claimOtp.mockResolvedValue({ id: 'otp-1', token: 'claim-token' });
     Otp.deleteOne.mockResolvedValue({});
     Otp.deleteMany.mockResolvedValue({});
     User.findOne.mockResolvedValue(null);
@@ -119,16 +127,9 @@ describe('OTP claim recovery during account writes', () => {
 
     await global.otpHandlers['/verify-register']({ body: validRequest }, res, next);
 
-    expect(Otp.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ _id: 'otp-1', otp: '123456', claimToken: { $exists: false } }),
-      expect.objectContaining({ $set: expect.objectContaining({ claimToken: expect.any(String) }) }),
-      { new: true }
-    );
+    expect(claimOtp).toHaveBeenCalledWith('patient@example.com', 'register', '123456');
     expect(User.deleteOne).toHaveBeenCalledWith({ _id: 'user-1' });
-    expect(Otp.updateOne).toHaveBeenCalledWith(
-      expect.objectContaining({ _id: 'otp-1', claimToken: expect.any(String) }),
-      { $unset: { claimToken: 1 } }
-    );
+    expect(releaseOtpClaim).toHaveBeenCalledWith({ id: 'otp-1', token: 'claim-token' });
     expect(next).toHaveBeenCalledWith(expect.any(Error));
   });
 
@@ -137,9 +138,7 @@ describe('OTP claim recovery during account writes', () => {
     await global.otpHandlers['/verify-register']({ body: validRequest }, res, jest.fn());
 
     expect(ensurePatientProfile).toHaveBeenCalled();
-    expect(Otp.deleteOne).toHaveBeenCalledWith(
-      expect.objectContaining({ _id: 'otp-1', claimToken: expect.any(String) })
-    );
+    expect(consumeOtpClaim).toHaveBeenCalledWith({ id: 'otp-1', token: 'claim-token' });
     expect(res.statusCode).toBe(201);
   });
 });
