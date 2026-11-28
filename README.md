@@ -79,7 +79,8 @@ Create `server/.env`:
 
 ```dotenv
 MONGO_URI=mongodb://127.0.0.1:27017/citycare_hospital
-JWT_SECRET=replace-with-a-long-random-secret
+JWT_SECRET=replace-with-at-least-32-random-characters
+OTP_HASH_SECRET=replace-with-a-separate-32-byte-random-secret
 EMAIL_USER=your_email@example.com
 EMAIL_PASS=your_email_app_password
 CLIENT_URL=http://localhost:5173
@@ -96,8 +97,17 @@ npm run bootstrap:admin
 
 The command refuses to run once an Admin account exists. Remove the
 `BOOTSTRAP_ADMIN_*` values from the environment after successful setup.
-Public OTP registration creates Patient accounts only; staff roles must be
-created by an authenticated administrator.
+Public OTP registration creates Patient accounts only. OTPs are stored as keyed
+HMAC hashes, expire after three minutes, and allow at most five verification
+attempts before lockout. Set a dedicated `OTP_HASH_SECRET` (at least 32 random
+characters) and keep it private; if omitted, the backend uses `JWT_SECRET` as a
+compatibility fallback. Existing OTPs are invalidated when the hash secret changes.
+
+An authenticated Admin can provision Doctor, Nurse and Receptionist accounts
+through `POST /api/admin/users`; the request requires a 16-72 byte initial
+password. Admin accounts are not publicly registerable and the initial Admin
+must be created once with `npm run bootstrap:admin` using deployment secrets.
+The staff seed/sync and admin reporting endpoints require a persisted Admin role.
 
 Start the API:
 
@@ -119,7 +129,7 @@ Use the frontend's configured API base URL to point to the local API.
 
 ## Security, privacy and production limitations
 
-The active server now applies an explicit Express CORS allowlist and matching Socket.IO origin allowlist using the comma-separated `CLIENT_URL` setting, Helmet, a 1 MB JSON body limit, and authentication-route rate limiting. It also requires `MONGO_URI` instead of silently falling back to a local database. These are baseline controls, not a complete security boundary. Verify authentication and role authorization on every sensitive route and realtime event, and harden upload handling and file access before deployment.
+The active server now hashes email OTPs with a keyed HMAC, enforces atomic five-attempt limits and one-time consumption, restricts public signup to Patient, and exposes staff-account provisioning only to persisted Admin accounts. The active server also applies an explicit Express CORS allowlist and matching Socket.IO origin allowlist using the comma-separated `CLIENT_URL` setting, Helmet, a 1 MB JSON body limit, and authentication-route rate limiting. It also requires `MONGO_URI` instead of silently falling back to a local database. These are baseline controls, not a complete security boundary. Verify authentication and role authorization on every sensitive route and realtime event, and harden upload handling and file access before deployment.
 
 Before any real deployment, the project requires:
 
