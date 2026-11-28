@@ -96,6 +96,13 @@ describe('Enterprise API checks', () => {
       password: 'PatientTestPassword123!',
       uniqueId: `PT${suffix.slice(0, 12)}`,
     });
+    const admin = await User.create({
+      name: 'Security Test Admin',
+      email: `admin-${suffix}@example.invalid`,
+      password: 'AdminTestPassword123!',
+      role: 'Admin',
+      uniqueId: `AD${suffix.slice(0, 12)}`,
+    });
 
     try {
       expect(patient.role).toBe('Patient');
@@ -105,12 +112,18 @@ describe('Enterprise API checks', () => {
         process.env.JWT_SECRET || 'ci-test-jwt-secret-with-sufficient-entropy',
         { expiresIn: '5m' }
       );
+      const adminToken = require('jsonwebtoken').sign(
+        { id: admin._id, role: 'Patient' },
+        process.env.JWT_SECRET || 'ci-test-jwt-secret-with-sufficient-entropy',
+        { expiresIn: '5m' }
+      );
 
       for (const [method, endpoint] of [
         ['get', '/api/admin/stats'],
         ['get', '/api/admin/users'],
         ['post', '/api/staff/seed-management'],
         ['post', '/api/staff/sync-users'],
+        ['post', '/api/admin/users'],
       ]) {
         const response = await request(base)[method](endpoint)
           .set('Authorization', 'Bearer ' + token)
@@ -126,8 +139,31 @@ describe('Enterprise API checks', () => {
         role: 'Admin',
       });
       expect(publicAdminRegistration.status).toBe(400);
+
+      const attemptedAdminProvision = await request(base).post('/api/admin/users')
+        .set('Authorization', 'Bearer ' + adminToken)
+        .send({
+          name: 'Escalated Admin',
+          email: `escalated-${suffix}@example.invalid`,
+          password: 'EscalatedPassword123!',
+          role: 'Admin',
+        });
+      expect(attemptedAdminProvision.status).toBe(400);
+
+      const provisionedStaff = await request(base).post('/api/admin/users')
+        .set('Authorization', 'Bearer ' + adminToken)
+        .send({
+          name: 'Provisioned Doctor',
+          email: `doctor-${suffix}@example.invalid`,
+          password: 'DoctorInitialPassword123!',
+          role: 'Doctor',
+        });
+      expect(provisionedStaff.status).toBe(201);
+      expect(provisionedStaff.body.user.role).toBe('Doctor');
+      expect(provisionedStaff.body.user).not.toHaveProperty('password');
+      await User.deleteOne({ _id: provisionedStaff.body.user.id });
     } finally {
-      await User.deleteOne({ _id: patient._id });
+      await User.deleteMany({ _id: { $in: [patient._id, admin._id] } });
       await mongoose.disconnect();
     }
   });
