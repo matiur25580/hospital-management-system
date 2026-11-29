@@ -7,6 +7,7 @@ const LabReport = require('../models/LabReport');
 const Patient = require('../models/Patient');
 const { clinicalRoles } = require('../utils/patientAccess');
 const { canReadLabReportFile } = require('../utils/labReportFileAccess');
+const { canUploadLabReport } = require('../utils/labReportUploadAccess');
 
 const UPLOAD_DIR = path.resolve(__dirname, '../uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -55,9 +56,12 @@ r.get('/files/:filename', protect, async (req, res) => {
   } catch (e) { return res.status(500).json({ message: 'Could not load lab report attachment.' }); }
 });
 
-r.post('/', protect, upload.single('file'), async (req, res) => {
+r.post('/', protect, (req, res, next) => {
+  // Authorize before Multer writes an uploaded file to disk.
+  if (!canUploadLabReport(req.user)) return res.status(403).json({ message: 'Access denied.' });
+  return next();
+}, upload.single('file'), async (req, res) => {
   try {
-    if (!['Admin', 'Doctor', 'Nurse'].includes(req.user.role)) return res.status(403).json({ message: 'Access denied.' });
     const patientEmail = String(req.body.patientEmail || '').trim().toLowerCase();
     if (!patientEmail || !await Patient.exists({ email: patientEmail })) return res.status(404).json({ message: 'Patient profile not found.' });
     const data = { ...req.body, patientEmail };
