@@ -8,6 +8,7 @@ const Patient = require('../models/Patient');
 const { clinicalRoles } = require('../utils/patientAccess');
 const { canReadLabReportFile } = require('../utils/labReportFileAccess');
 const { canUploadLabReport } = require('../utils/labReportUploadAccess');
+const { removeUploadedFile } = require('../utils/labReportUploadCleanup');
 
 const UPLOAD_DIR = path.resolve(__dirname, '../uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -63,13 +64,19 @@ r.post('/', protect, (req, res, next) => {
 }, upload.single('file'), async (req, res) => {
   try {
     const patientEmail = String(req.body.patientEmail || '').trim().toLowerCase();
-    if (!patientEmail || !await Patient.exists({ email: patientEmail })) return res.status(404).json({ message: 'Patient profile not found.' });
+    if (!patientEmail || !await Patient.exists({ email: patientEmail })) {
+      await removeUploadedFile(req.file);
+      return res.status(404).json({ message: 'Patient profile not found.' });
+    }
     const data = { ...req.body, patientEmail };
     if (req.file) data.fileUrl = '/api/lab-reports/files/' + req.file.filename;
     delete data.reviewedBy;
     const l = await LabReport.create(data);
     res.status(201).json(l);
-  } catch (e) { res.status(400).json({ message: 'Could not create lab report.' }); }
+  } catch (e) {
+    await removeUploadedFile(req.file);
+    res.status(400).json({ message: 'Could not create lab report.' });
+  }
 });
 
 r.patch('/:id', protect, async (req, res) => {
